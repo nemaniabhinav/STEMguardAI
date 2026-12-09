@@ -1,0 +1,93 @@
+import { useMemo, useRef, useState } from 'react'
+import { Activity, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Bell, Check, ChevronDown, CircleHelp, Clock3, Cpu, Download, FileUp, Gauge, Info, LayoutDashboard, Menu, Search, Settings2, ShieldCheck, SlidersHorizontal, Thermometer, Waves, Zap } from 'lucide-react'
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Area, AreaChart, ReferenceLine } from 'recharts'
+
+type Reading = { time: string; temperature: number; vibration: number; current: number; pressure: number }
+const seed: Reading[] = [
+  {time:'08:00',temperature:61.2,vibration:2.1,current:8.1,pressure:3.2},{time:'08:10',temperature:61.8,vibration:2.0,current:8.0,pressure:3.2},
+  {time:'08:20',temperature:62.1,vibration:2.2,current:8.2,pressure:3.1},{time:'08:30',temperature:62.5,vibration:2.3,current:8.1,pressure:3.2},
+  {time:'08:40',temperature:62.3,vibration:2.1,current:8.3,pressure:3.2},{time:'08:50',temperature:63.0,vibration:2.5,current:8.4,pressure:3.1},
+  {time:'09:00',temperature:64.1,vibration:3.1,current:8.5,pressure:3.0},{time:'09:10',temperature:68.4,vibration:5.9,current:9.2,pressure:2.8},
+  {time:'09:20',temperature:71.8,vibration:7.2,current:9.7,pressure:2.7},{time:'09:30',temperature:69.2,vibration:6.1,current:9.1,pressure:2.8},
+  {time:'09:40',temperature:66.5,vibration:4.7,current:8.8,pressure:2.9},{time:'09:50',temperature:64.8,vibration:3.4,current:8.5,pressure:3.0},
+]
+const normalSeed: Reading[] = seed.map((r,i)=>({...r,temperature:60.5+i*.25,vibration:2.0+(i%3)*.12,current:8.0+(i%4)*.08,pressure:3.2-(i%2)*.02}))
+const fmt = (v:number, digits=1) => v.toFixed(digits)
+
+function App() {
+  const [data,setData] = useState<Reading[]>(seed)
+  const [selected,setSelected] = useState('Pump Station 01')
+  const [range,setRange] = useState('Last 2 hours')
+  const [showAll,setShowAll] = useState(false)
+  const [toast,setToast] = useState('')
+  const [mobileNav,setMobileNav] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const latest = data[data.length-1] ?? seed[seed.length-1]
+  const maxVibration = Math.max(...data.map(d=>d.vibration))
+  const maxTemp = Math.max(...data.map(d=>d.temperature))
+  const isAnomaly = maxVibration > 5 || maxTemp > 68
+  const anomalies = useMemo(() => data.filter(d=>d.vibration>5 || d.temperature>68),[data])
+  const notify = (msg:string) => { setToast(msg); window.setTimeout(()=>setToast(''),3200) }
+  const runDemo = () => { setData(seed); setSelected('Pump Station 01'); notify('Demo readings loaded. Anomaly analysis refreshed.') }
+  const setNormal = () => { setData(normalSeed); notify('Normal operating scenario loaded.') }
+  const handleFile = async (file?:File) => {
+    if (!file) return
+    try {
+      const text = await file.text()
+      const rows = text.trim().split(/\r?\n/).map(line=>line.split(',').map(v=>v.trim()))
+      const headers = rows.shift()?.map(h=>h.toLowerCase().replace(/[^a-z0-9]/g,'')) ?? []
+      const find = (names:string[]) => headers.findIndex(h=>names.includes(h))
+      const ti=find(['time','timestamp','datetime','date']); const te=find(['temperature','temp','temperaturec']); const vi=find(['vibration','vibrationmms','vibrationmmsec']); const cu=find(['current','currenta','amps']); const pr=find(['pressure','pressurebar'])
+      if ([te,vi,cu,pr].some(i=>i<0)) throw new Error('Your CSV needs temperature, vibration, current and pressure columns.')
+      const parsed:Reading[] = rows.filter(r=>r.length>=headers.length).map((r,i)=>({time:ti>=0?(r[ti]||`Row ${i+1}`):`Row ${i+1}`,temperature:Number(r[te]),vibration:Number(r[vi]),current:Number(r[cu]),pressure:Number(r[pr])})).filter(r=>[r.temperature,r.vibration,r.current,r.pressure].every(Number.isFinite))
+      if (!parsed.length) throw new Error('No valid numeric rows found in the CSV.')
+      setData(parsed.slice(-60)); notify(`Loaded ${Math.min(parsed.length,60)} valid sensor readings.`)
+    } catch(e) { notify(e instanceof Error?e.message:'Could not read this CSV file.') }
+  }
+  const exportReport = () => {
+    const report = {project:'STEMGuard AI',mode:'Interactive demonstration — not a certified diagnostic',equipment:selected,generatedAt:new Date().toISOString(),summary:{status:isAnomaly?'Anomaly detected':'Normal range',records:data.length,peakTemperature:maxTemp,peakVibration:maxVibration,anomalyRows:anomalies.length},readings:data}
+    const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})); const a=document.createElement('a'); a.href=url; a.download='stemguard-diagnostic-report.json'; a.click(); URL.revokeObjectURL(url); notify('Diagnostic demo report exported.')
+  }
+  const visibleAlerts = showAll ? anomalies : anomalies.slice(-3)
+  return <div className="app-shell">
+    <aside className={`sidebar ${mobileNav?'sidebar-open':''}`}>
+      <div className="brand"><div className="brand-mark"><Activity size={23}/></div><div><div className="brand-name">STEMGuard <span>AI</span></div><div className="brand-caption">EQUIPMENT INTELLIGENCE</div></div></div>
+      <div className="workspace-label">WORKSPACE</div>
+      <nav className="side-nav">
+        <a className="nav-item active" href="#overview" onClick={()=>setMobileNav(false)}><LayoutDashboard size={18}/> Overview</a>
+        <a className="nav-item" href="#monitoring" onClick={()=>setMobileNav(false)}><Activity size={18}/> Live monitoring <span className="nav-dot"/></a>
+        <a className="nav-item" href="#diagnostics" onClick={()=>setMobileNav(false)}><ShieldCheck size={18}/> Diagnostics</a>
+        <a className="nav-item" href="#reports" onClick={()=>setMobileNav(false)}><Download size={18}/> Reports</a>
+      </nav>
+      <div className="sidebar-divider"/><div className="workspace-label">SYSTEM</div>
+      <nav className="side-nav"><a className="nav-item" href="#settings"><Settings2 size={18}/> Settings</a><a className="nav-item" href="#help"><CircleHelp size={18}/> Help & documentation</a></nav>
+      <div className="sidebar-bottom"><div className="status-card"><div className="status-icon"><ShieldCheck size={18}/></div><div><strong>Monitoring active</strong><small>Demo environment</small></div><span className="green-dot"/></div><div className="profile"><div className="avatar">SG</div><div className="profile-copy"><strong>STEMGuard Workspace</strong><small>Demo operator</small></div><ChevronDown size={15} color="#77849a"/></div></div>
+    </aside>
+    {mobileNav&&<div className="mobile-scrim" onClick={()=>setMobileNav(false)}/>}
+    <main className="main-area" id="overview">
+      <header className="topbar"><button className="mobile-menu icon-button" onClick={()=>setMobileNav(!mobileNav)} aria-label="Open navigation"><Menu size={20}/></button><div className="breadcrumb">Workspace <span>/</span> <strong>Overview</strong></div><div className="topbar-actions"><div className="system-status"><span className="green-dot"/> All systems operational</div><button className="icon-button notification-button" aria-label="Notifications" onClick={()=>notify(`${anomalies.length} anomalous readings in current dataset.`)}><Bell size={18}/>{isAnomaly&&<i/>}</button><div className="top-avatar">SG</div></div></header>
+      <div className="page-content">
+        <section className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/> PREDICTIVE MAINTENANCE PLATFORM</div><h1>Equipment overview</h1><p>Monitor equipment health, investigate anomalies, and turn sensor signals into clear next steps.</p></div><div className="heading-actions"><button className="button button-secondary" onClick={()=>fileRef.current?.click()}><FileUp size={16}/> Import CSV</button><input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={e=>handleFile(e.target.files?.[0])}/><button className="button button-primary" onClick={exportReport}><Download size={16}/> Export report</button></div></section>
+        <section className="demo-banner"><div className="demo-icon"><Info size={18}/></div><div><strong>Interactive demonstration</strong><span>Sample sensor data is preloaded. Results illustrate a prototype workflow and are not a certified equipment diagnosis.</span></div><button onClick={runDemo}>Reset demo <ArrowRight size={14}/></button></section>
+        <section className="toolbar" id="monitoring"><div className="equipment-select"><div className="equipment-icon"><Cpu size={19}/></div><div><small>MONITORED EQUIPMENT</small><select value={selected} onChange={e=>setSelected(e.target.value)}><option>Pump Station 01</option><option>Ventilation Motor 02</option><option>Lab Cooling Unit 03</option></select></div><ChevronDown size={15}/></div><div className="toolbar-right"><div className="last-updated"><span className="pulse-dot"/> Demo stream <span className="muted">· Updated just now</span></div><select className="range-select" value={range} onChange={e=>setRange(e.target.value)} aria-label="Time range"><option>Last 2 hours</option><option>Last 24 hours</option><option>Last 7 days</option></select><button className="filter-button" onClick={setNormal}><SlidersHorizontal size={15}/> Normal scenario</button></div></section>
+        <section className="metric-grid">
+          <Metric icon={<Thermometer size={19}/>} label="Temperature" value={fmt(latest.temperature)} unit="°C" trend={maxTemp>68?'Above threshold':'Within range'} positive={maxTemp<=68} accent="blue" sub="Threshold: 68 °C"/>
+          <Metric icon={<Waves size={19}/>} label="Vibration" value={fmt(latest.vibration)} unit="mm/s" trend={maxVibration>5?'Elevated detected':'Within range'} positive={maxVibration<=5} accent="purple" sub="Threshold: 5.0 mm/s"/>
+          <Metric icon={<Zap size={19}/>} label="Current draw" value={fmt(latest.current)} unit="A" trend="Stable pattern" positive accent="amber" sub="Reference: 7.5–10 A"/>
+          <Metric icon={<Gauge size={19}/>} label="Pressure" value={fmt(latest.pressure)} unit="bar" trend={latest.pressure<2.8?'Low pressure':'Stable pattern'} positive={latest.pressure>=2.8} accent="teal" sub="Reference: 2.8–3.6 bar"/>
+        </section>
+        <section className="content-grid">
+          <div className="panel trend-panel"><div className="panel-header"><div><div className="panel-title">Sensor performance</div><div className="panel-subtitle">Readings across the selected monitoring window</div></div><div className="chart-legend"><span><i className="legend-blue"/> Temperature</span><span><i className="legend-purple"/> Vibration</span></div></div><div className="chart-area"><ResponsiveContainer width="100%" height="100%"><LineChart data={data} margin={{top:14,right:12,bottom:0,left:-14}}><CartesianGrid stroke="#e9edf4" strokeDasharray="3 3" vertical={false}/><XAxis dataKey="time" tick={{fill:'#8a95a8',fontSize:11}} tickLine={false} axisLine={false} minTickGap={28}/><YAxis yAxisId="temp" tick={{fill:'#8a95a8',fontSize:11}} tickLine={false} axisLine={false} domain={['dataMin - 4','dataMax + 4']}/><YAxis yAxisId="vib" orientation="right" tick={{fill:'#8a95a8',fontSize:11}} tickLine={false} axisLine={false} domain={[0,'dataMax + 2']} hide/><Tooltip contentStyle={{border:'1px solid #e4e9f1',borderRadius:12,boxShadow:'0 8px 28px #172b4d12',fontSize:12}}/><ReferenceLine yAxisId="temp" y={68} stroke="#d97706" strokeDasharray="5 5" ifOverflow="extendDomain"/><Line yAxisId="temp" type="monotone" dataKey="temperature" name="Temperature (°C)" stroke="#3979d6" strokeWidth={2.5} dot={false} activeDot={{r:4}}/><Line yAxisId="vib" type="monotone" dataKey="vibration" name="Vibration (mm/s)" stroke="#8b72d8" strokeWidth={2.5} dot={false} activeDot={{r:4}}/></LineChart></ResponsiveContainer></div><div className="chart-foot"><span><span className="tiny-dot blue-dot"/> Temperature shown on left scale</span><span><span className="tiny-dot purple-dot"/> Vibration shown on right scale</span><span className="threshold-key"><i/> Temperature threshold</span></div></div>
+          <div className="panel health-panel"><div className="panel-header"><div><div className="panel-title">Equipment health</div><div className="panel-subtitle">Rule-based demo assessment</div></div><button className="more-button" onClick={()=>notify('Health status uses sample thresholds, not a validated field model.')}>•••</button></div><div className="health-score-wrap"><div className={`health-ring ${isAnomaly?'ring-warning':''}`}><div className="ring-inner"><strong>{isAnomaly?'72':'96'}</strong><span>/ 100</span></div></div><div className="health-status"><span className={`status-pill ${isAnomaly?'pill-warning':'pill-good'}`}><span/> {isAnomaly?'Needs attention':'Healthy'}</span><strong>{isAnomaly?'Anomaly signals found':'Operating normally'}</strong><p>{isAnomaly?'Elevated vibration and temperature warrant an inspection.':'Current sample readings remain inside configured demo thresholds.'}</p></div></div><div className="health-divider"/><div className="health-detail"><span>Readings analyzed</span><strong>{data.length}</strong></div><div className="health-detail"><span>Flagged readings</span><strong className={anomalies.length?'text-warning':''}>{anomalies.length}</strong></div><div className="health-detail"><span>Data coverage</span><strong>{data.length?'100%':'—'}</strong></div><button className="text-link" onClick={()=>document.getElementById('diagnostics')?.scrollIntoView({behavior:'smooth'})}>View diagnostic findings <ArrowRight size={15}/></button></div>
+        </section>
+        <section className="content-grid lower-grid" id="diagnostics"><div className="panel alerts-panel"><div className="panel-header"><div><div className="panel-title">Anomaly events</div><div className="panel-subtitle">Readings that crossed configured demo thresholds</div></div><span className={`count-pill ${anomalies.length?'count-alert':''}`}>{anomalies.length} events</span></div>{visibleAlerts.length? <div className="alerts-list">{visibleAlerts.map((a,i)=><div className="alert-row" key={`${a.time}-${i}`}><div className="alert-symbol"><AlertTriangle size={17}/></div><div className="alert-copy"><strong>{a.vibration>5?'Elevated vibration detected':'Temperature threshold exceeded'}</strong><span>{a.time} · {a.temperature.toFixed(1)} °C · {a.vibration.toFixed(1)} mm/s</span></div><span className={`severity ${a.vibration>6||a.temperature>70?'severity-high':'severity-medium'}`}>{a.vibration>6||a.temperature>70?'High':'Medium'}</span></div>)}{anomalies.length>3&&<button className="view-all" onClick={()=>setShowAll(!showAll)}>{showAll?'Show fewer':'View all events'} <ArrowRight size={14}/></button>}</div>:<div className="empty-state"><div><Check size={21}/></div><strong>No threshold breaches</strong><span>No readings in this sample crossed the configured alert thresholds.</span></div>}</div>
+          <div className="panel insight-panel"><div className="panel-header"><div><div className="panel-title">Diagnostic insight</div><div className="panel-subtitle">Evidence-led interpretation</div></div><div className="insight-badge"><Activity size={14}/> Demo analysis</div></div><div className={`insight-callout ${isAnomaly?'callout-warning':''}`}><div className="callout-icon">{isAnomaly?<AlertTriangle size={18}/>:<ShieldCheck size={18}/>}</div><div><strong>{isAnomaly?'Investigate vibration and heat':'No immediate anomaly indicated'}</strong><p>{isAnomaly?'The sample contains elevated vibration and temperature readings. These may be consistent with mechanical imbalance, bearing wear, or increased load, but sensor data alone cannot confirm a root cause.':'The sample remains within the configured demo thresholds. Continue routine monitoring; normal readings do not guarantee that equipment is fault-free.'}</p></div></div><div className="evidence-title">Evidence considered</div><div className="evidence-row"><span className="evidence-marker"/><div><strong>Vibration pattern</strong><small>{maxVibration>5?`Peak ${fmt(maxVibration)} mm/s exceeded the 5.0 mm/s demo threshold.`:'Vibration remained below the 5.0 mm/s demo threshold.'}</small></div><span className={`evidence-value ${maxVibration>5?'text-warning':'text-good'}`}>{fmt(maxVibration)} mm/s</span></div><div className="evidence-row"><span className="evidence-marker marker-blue"/><div><strong>Temperature pattern</strong><small>{maxTemp>68?`Peak ${fmt(maxTemp)} °C exceeded the 68 °C demo threshold.`:'Temperature remained below the 68 °C demo threshold.'}</small></div><span className={`evidence-value ${maxTemp>68?'text-warning':'text-good'}`}>{fmt(maxTemp)} °C</span></div><div className="uncertainty-note"><Info size={15}/><span>Possible causes are hypotheses for investigation, not confirmed diagnoses. Thresholds are illustrative and should be calibrated to the specific equipment.</span></div></div></section>
+        <section className="bottom-row" id="reports"><div className="next-step-card"><div className="next-step-icon"><Settings2 size={20}/></div><div><strong>Recommended next step</strong><p>{isAnomaly?'Inspect mounting, check for abnormal noise or heat, and compare readings with manufacturer specifications. Follow site safety procedures.':'Keep monitoring sensor trends and compare future readings against equipment-specific operating limits.'}</p></div><button className="button button-secondary small-button" onClick={()=>notify('Inspection checklist added to this demo view. Follow manufacturer guidance and site safety procedures.')}>Open checklist <ArrowRight size={14}/></button></div></section>
+        <footer className="footer"><div>© 2026 STEMGuard AI <span>·</span> Explainable equipment intelligence</div><div><span className="footer-dot"/> Prototype environment <span>·</span> <a href="#help" onClick={e=>{e.preventDefault();notify('STEMGuard AI is a demonstration, not a certified safety or maintenance system.')}}>About this demo</a></div></footer>
+      </div>
+    </main>
+    {toast&&<div className="toast"><Check size={17}/><span>{toast}</span><button onClick={()=>setToast('')} aria-label="Dismiss notification">×</button></div>}
+  </div>
+}
+function Metric({icon,label,value,unit,trend,positive,accent,sub}:{icon:React.ReactNode,label:string,value:string,unit:string,trend:string,positive:boolean,accent:string,sub:string}){return <div className="metric-card"><div className="metric-top"><div className={`metric-icon ${accent}`}>{icon}</div><span className={`trend-label ${positive?'trend-good':'trend-bad'}`}>{positive?<ArrowDownRight size={13}/>:<ArrowUpRight size={13}/>} {trend}</span></div><div className="metric-label">{label}</div><div className="metric-value">{value}<span>{unit}</span></div><div className="metric-sub"><span className="sub-dot"/> {sub}</div></div>}
+export default App
